@@ -1325,6 +1325,167 @@
     if (changes.hltr_shortcut) shortcut = normalizeShortcut(changes.hltr_shortcut.newValue);
   });
 
+  // -- Read Later completion prompt --
+  (function initReadLaterCompletionPrompt() {
+    if (!/^https?:$/.test(location.protocol)) return;
+
+    var requestedUrl = location.href;
+    var readLaterItem = null;
+    var hasPrompted = false;
+    var scrollTickPending = false;
+
+    function sendMessage(message, callback) {
+      try {
+        chrome.runtime.sendMessage(message, function (response) {
+          // Reading lastError prevents a console warning if the extension reloads.
+          void chrome.runtime.lastError;
+          if (callback) callback(response);
+        });
+      } catch (error) {
+        if (callback) callback(null);
+      }
+    }
+
+    function closePrompt(overlay) {
+      document.removeEventListener('keydown', overlay.__reflectKeyHandler, true);
+      overlay.remove();
+    }
+
+    function showCompletionPrompt() {
+      if (hasPrompted || !readLaterItem) return;
+      hasPrompted = true;
+
+      var overlay = document.createElement('div');
+      overlay.className = 'reflect-read-later-overlay';
+
+      var dialog = document.createElement('div');
+      dialog.className = 'reflect-read-later-dialog';
+      dialog.setAttribute('role', 'dialog');
+      dialog.setAttribute('aria-modal', 'true');
+      dialog.setAttribute('aria-labelledby', 'reflect-read-later-title');
+
+      var title = document.createElement('div');
+      title.id = 'reflect-read-later-title';
+      title.className = 'reflect-read-later-title';
+      title.textContent = 'Finished reading?';
+
+      var message = document.createElement('div');
+      message.className = 'reflect-read-later-message';
+      message.textContent = 'This is a saved article. Remove from Read Later?';
+
+      var error = document.createElement('div');
+      error.className = 'reflect-read-later-error';
+      error.setAttribute('role', 'status');
+
+      var actions = document.createElement('div');
+      actions.className = 'reflect-read-later-actions';
+
+      var noButton = document.createElement('button');
+      noButton.type = 'button';
+      noButton.className = 'reflect-read-later-button reflect-read-later-no';
+      noButton.textContent = 'No';
+
+      var yesButton = document.createElement('button');
+      yesButton.type = 'button';
+      yesButton.className = 'reflect-read-later-button reflect-read-later-yes';
+      yesButton.textContent = 'Yes, remove';
+
+      actions.appendChild(noButton);
+      actions.appendChild(yesButton);
+      dialog.appendChild(title);
+      dialog.appendChild(message);
+      dialog.appendChild(error);
+      dialog.appendChild(actions);
+      overlay.appendChild(dialog);
+      document.body.appendChild(overlay);
+
+      noButton.addEventListener('click', function () { closePrompt(overlay); });
+      overlay.addEventListener('click', function (event) {
+        if (event.target === overlay) closePrompt(overlay);
+      });
+      overlay.__reflectKeyHandler = function (event) {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          closePrompt(overlay);
+        }
+      };
+      document.addEventListener('keydown', overlay.__reflectKeyHandler, true);
+
+      yesButton.addEventListener('click', function () {
+        yesButton.disabled = true;
+        noButton.disabled = true;
+        error.textContent = '';
+        sendMessage({ action: 'delete-read-later', id: readLaterItem.id }, function (response) {
+          if (response && response.ok) {
+            readLaterItem = null;
+            closePrompt(overlay);
+            showToast('Removed from Read Later', 'success', 2000);
+            return;
+          }
+          yesButton.disabled = false;
+          noButton.disabled = false;
+          error.textContent = (response && response.error) || 'Could not remove this article. Try again.';
+        });
+      });
+
+      noButton.focus();
+    }
+
+    function checkScrollProgress() {
+      scrollTickPending = false;
+      if (!readLaterItem || hasPrompted) return;
+
+      var root = document.scrollingElement || document.documentElement;
+      var pageHeight = Math.max(root.scrollHeight, document.body ? document.body.scrollHeight : 0);
+      var viewportBottom = root.scrollTop + window.innerHeight;
+      if (pageHeight > window.innerHeight && viewportBottom / pageHeight >= 0.9) {
+        window.removeEventListener('scroll', onScroll);
+        showCompletionPrompt();
+      }
+    }
+
+    function onScroll() {
+      if (scrollTickPending) return;
+      scrollTickPending = true;
+      window.requestAnimationFrame(checkScrollProgress);
+    }
+
+    sendMessage({ action: 'check-read-later', url: requestedUrl }, function (response) {
+      if (location.href !== requestedUrl || !response || !response.found || !response.item) return;
+      readLaterItem = response.item;
+      window.addEventListener('scroll', onScroll, { passive: true });
+    });
+  })();
+
+  (function injectReadLaterPromptStyles() {
+    var s = document.createElement('style');
+    s.textContent = [
+      '.reflect-read-later-overlay {',
+      '  position: fixed; inset: 0; z-index: 2147483647; display: flex;',
+      '  align-items: center; justify-content: center; padding: 20px;',
+      '  background: rgba(15, 23, 42, 0.48); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;',
+      '}',
+      '.reflect-read-later-dialog {',
+      '  box-sizing: border-box; width: min(400px, 100%); padding: 24px;',
+      '  border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; color: #0f172a;',
+      '  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28); text-align: left;',
+      '}',
+      '.reflect-read-later-title { font-size: 19px; line-height: 1.3; font-weight: 700; margin-bottom: 8px; }',
+      '.reflect-read-later-message { font-size: 14px; line-height: 1.5; color: #475569; }',
+      '.reflect-read-later-error { min-height: 18px; margin-top: 8px; color: #b91c1c; font-size: 12px; }',
+      '.reflect-read-later-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }',
+      '.reflect-read-later-button {',
+      '  border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 13px; cursor: pointer;',
+      '  background: #fff; color: #0f172a; font: inherit; font-size: 13px; font-weight: 600;',
+      '}',
+      '.reflect-read-later-button:focus-visible { outline: 3px solid rgba(245, 158, 11, 0.35); outline-offset: 2px; }',
+      '.reflect-read-later-button:disabled { cursor: wait; opacity: 0.6; }',
+      '.reflect-read-later-yes { border-color: #d97706; background: #f59e0b; color: #111827; }',
+      '.reflect-read-later-yes:hover:not(:disabled) { background: #d97706; }'
+    ].join('\n');
+    (document.head || document.documentElement).appendChild(s);
+  })();
+
   // -- YouTube specific --
   (function () {
     function safeSend(msg, callback) {

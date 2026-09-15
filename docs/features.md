@@ -11,7 +11,7 @@ This document reflects the public scope of Reflect after removing privacy-sensit
 - Nearby image capture for highlights
 - Optional Cloudflare R2 image/attachment storage
 - Standalone notes with pasted/dragged image attachments
-- Read Later save/unsave and inbox management when backend sync is configured
+- Read Later save/unsave, inbox management, and a cached near-end-of-article completion prompt when backend sync is configured
 - YouTube timestamp annotations
 - YouTube annotation markers on the progress bar
 - YouTube annotation editing/deletion

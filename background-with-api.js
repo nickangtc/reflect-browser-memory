@@ -3,6 +3,8 @@
 
 var HIGHLIGHT_KEY = 'xr_highlights';
 var SOCIAL_POST_CAPTURE_KEY = 'xr_social_post_captures';
+var READ_LATER_CACHE_KEY = 'xr_read_later_cache';
+var READ_LATER_CACHE_TTL_MS = 15 * 60 * 1000;
 var YOUTUBE_WATCHED_KEY_PREFIX = 'xr_youtube_watched:';
 
 function youtubeVideoId(videoUrl) {
@@ -99,6 +101,102 @@ async function apiGet(endpoint) {
     console.error('API GET failed:', endpoint, error.message);
     return null;
   }
+}
+
+var readLaterRefreshPromise = null;
+var readLaterCacheGeneration = 0;
+
+function normalizedReadLaterUrl(value) {
+  try {
+    var url = new URL(value);
+    url.hash = '';
+    return url.href;
+  } catch (error) {
+    return value || '';
+  }
+}
+
+function readReadLaterCache() {
+  return new Promise(function (resolve) {
+    chrome.storage.local.get([READ_LATER_CACHE_KEY], function (result) {
+      resolve(result[READ_LATER_CACHE_KEY] || null);
+    });
+  });
+}
+
+function isReadLaterCacheFresh(cache) {
+  return !!cache && typeof cache.fetchedAt === 'number' &&
+    Date.now() - cache.fetchedAt < READ_LATER_CACHE_TTL_MS;
+}
+
+function storeReadLaterCache(items) {
+  readLaterCacheGeneration += 1;
+  return new Promise(function (resolve) {
+    chrome.storage.local.set({
+      [READ_LATER_CACHE_KEY]: {
+        items: Array.isArray(items) ? items : [],
+        fetchedAt: Date.now(),
+        baseUrl: API_CONFIG.baseUrl
+      }
+    }, resolve);
+  });
+}
+
+async function refreshReadLaterCache(force) {
+  await ensureConfig();
+  if (!API_CONFIG.enabled || !API_CONFIG.apiKey || !API_CONFIG.baseUrl) return await readReadLaterCache();
+
+  var existing = await readReadLaterCache();
+  var isCurrentBackend = existing && existing.baseUrl === API_CONFIG.baseUrl;
+  if (!force && isCurrentBackend && isReadLaterCacheFresh(existing)) return existing;
+  if (readLaterRefreshPromise) return await readLaterRefreshPromise;
+
+  var generationAtStart = readLaterCacheGeneration;
+  readLaterRefreshPromise = (async function () {
+    var data = await apiGet('/api/read-later');
+    if (!data || !Array.isArray(data.items)) return isCurrentBackend ? existing : null;
+    if (generationAtStart !== readLaterCacheGeneration) return await readReadLaterCache();
+    await storeReadLaterCache(data.items);
+    return await readReadLaterCache();
+  })();
+
+  try {
+    return await readLaterRefreshPromise;
+  } finally {
+    readLaterRefreshPromise = null;
+  }
+}
+
+async function findCachedReadLaterItem(url) {
+  await ensureConfig();
+  if (!API_CONFIG.enabled || !API_CONFIG.apiKey || !API_CONFIG.baseUrl) return null;
+
+  var cache = await readReadLaterCache();
+  if (!cache || cache.baseUrl !== API_CONFIG.baseUrl || !isReadLaterCacheFresh(cache)) {
+    cache = await refreshReadLaterCache(false);
+  }
+  if (!cache || cache.baseUrl !== API_CONFIG.baseUrl) return null;
+
+  var normalizedUrl = normalizedReadLaterUrl(url);
+  return (cache.items || []).find(function (item) {
+    return normalizedReadLaterUrl(item.url) === normalizedUrl;
+  }) || null;
+}
+
+async function upsertCachedReadLaterItem(item) {
+  if (!item || !item.id) return;
+  var cache = await readReadLaterCache();
+  var items = cache && cache.baseUrl === API_CONFIG.baseUrl ? (cache.items || []).slice() : [];
+  var index = items.findIndex(function (candidate) { return candidate.id === item.id; });
+  if (index >= 0) items[index] = item;
+  else items.unshift(item);
+  await storeReadLaterCache(items);
+}
+
+async function removeCachedReadLaterItem(id) {
+  var cache = await readReadLaterCache();
+  if (!cache || cache.baseUrl !== API_CONFIG.baseUrl) return;
+  await storeReadLaterCache((cache.items || []).filter(function (item) { return item.id !== id; }));
 }
 
 async function apiErrorMessage(response) {
@@ -304,6 +402,7 @@ chrome.alarms.onAlarm.addListener(function (alarm) {
 chrome.runtime.onStartup.addListener(function () {
   retryFailedRequests();
   syncPendingSocialCaptures();
+  refreshReadLaterCache(false);
 });
 self.addEventListener('online', function () {
   retryFailedRequests();
@@ -659,6 +758,7 @@ chrome.runtime.onMessage.addListener(function (msg, sender, reply) {
           body: JSON.stringify({ url: msg.url, title: msg.title, domain: msg.domain, preview_image: msg.preview_image })
         });
         const data = await resp.json();
+        if (resp.ok) await upsertCachedReadLaterItem(data.item);
         reply(resp.ok ? { ok: true, item: data.item } : { ok: false, error: data.error });
       } catch (e) { reply({ ok: false, error: e.message }); }
     })();
@@ -668,9 +768,20 @@ chrome.runtime.onMessage.addListener(function (msg, sender, reply) {
   if (msg.action === 'check-read-later') {
     (async () => {
       try {
-        const data = await apiGet('/api/read-later/check?url=' + encodeURIComponent(msg.url));
-        reply(data || { found: false });
+        const item = await findCachedReadLaterItem(msg.url);
+        reply(item ? { found: true, item: item } : { found: false });
       } catch (e) { reply({ found: false }); }
+    })();
+    return true;
+  }
+
+  if (msg.action === 'cache-read-later-items') {
+    (async () => {
+      try {
+        await ensureConfig();
+        await storeReadLaterCache(msg.items || []);
+        reply({ ok: true });
+      } catch (e) { reply({ ok: false, error: e.message }); }
     })();
     return true;
   }
@@ -687,7 +798,12 @@ chrome.runtime.onMessage.addListener(function (msg, sender, reply) {
           method: 'DELETE',
           headers: { 'X-API-Key': API_CONFIG.apiKey }
         });
-        reply({ ok: resp.ok });
+        if (!resp.ok) {
+          reply({ ok: false, error: await apiErrorMessage(resp) });
+          return;
+        }
+        await removeCachedReadLaterItem(msg.id);
+        reply({ ok: true });
       } catch (e) { reply({ ok: false, error: e.message }); }
     })();
     return true;
@@ -699,6 +815,9 @@ chrome.runtime.onMessage.addListener(function (msg, sender, reply) {
       API_CONFIG.enabled = result.apiEnabled === true;
       API_CONFIG.baseUrl = result.apiBaseUrl || '';
       API_CONFIG.apiKey = result.apiKey || '';
+      chrome.storage.local.remove([READ_LATER_CACHE_KEY], function () {
+        refreshReadLaterCache(true);
+      });
       reply({ ok: true });
       syncPendingSocialCaptures();
     });

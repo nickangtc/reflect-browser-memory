@@ -185,6 +185,22 @@
     });
   }
 
+  function deleteReadLaterItem(id) {
+    return new Promise(function(resolve, reject) {
+      chrome.runtime.sendMessage({ action: 'delete-read-later', id: id }, function(response) {
+        if (chrome.runtime.lastError) {
+          reject(new Error(chrome.runtime.lastError.message));
+          return;
+        }
+        if (!response || !response.ok) {
+          reject(new Error((response && response.error) || 'Could not remove Read Later item'));
+          return;
+        }
+        resolve(response);
+      });
+    });
+  }
+
   // ---- Tab switching ----
   var tabBtns = document.querySelectorAll('.tab-btn');
   var panels = document.querySelectorAll('.tab-panel');
@@ -808,6 +824,9 @@
     apiFetch('/api/read-later')
       .then(function(data) {
         var items = data.items || [];
+        chrome.runtime.sendMessage({ action: 'cache-read-later-items', items: items }, function() {
+          void chrome.runtime.lastError;
+        });
         clearChildren(content);
 
         if (!items.length) {
@@ -925,7 +944,7 @@
     var delBtn = el('button', 'rl-action-btn delete-rl', 'Remove');
     delBtn.addEventListener('click', function(e) {
       e.stopPropagation();
-      apiDelete('/api/read-later/' + item.id).then(function() {
+      deleteReadLaterItem(item.id).then(function() {
         card.style.transition = 'opacity 0.2s';
         card.style.opacity = '0';
         setTimeout(function() {
