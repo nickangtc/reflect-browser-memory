@@ -15,7 +15,7 @@ Sync is **off by default**. For cross-device sync, dashboard data, and sharing a
 3. Click **Load unpacked** and select this repo root.
 4. Highlight text with `Cmd+Shift+E` / `Ctrl+Shift+E`.
 
-That is enough for local text highlights. Read Later, image uploads, cross-device sync, dashboard data, and public annotation sharing require the backend.
+That is enough for local text highlights. Read Later, image uploads, cross-device sync, dashboard data, and public annotation sharing require the optional backend.
 
 ### 2. Optional Railway sync
 
