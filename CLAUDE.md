@@ -44,3 +44,5 @@ OSS migration task tracking lives in uppercase `TASKS.md`; keep that filename ca
 - Popup: `popup.html` + `popup.js`
 - Options page: `settings.html` + `settings.js`
 - Popup Read Later preview uses `chrome.scripting.executeScript`; keep the Manifest V3 `scripting` permission when touching `manifest.json`.
+- Always bump `"version"` in `manifest.json` when making user-facing Chrome extension changes (minor `x.Y.0` for new features, patch `x.y.Z` for fixes and small tweaks).
+- Unit/API tests run via `cd backend && npm test`. Real-Chromium extension E2E tests live in `e2e/` (`cd e2e && npm ci && npm run setup && npm test`) so `backend/` stays lean for Railway deploys.

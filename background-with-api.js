@@ -6,6 +6,8 @@ var SOCIAL_POST_CAPTURE_KEY = 'xr_social_post_captures';
 var READ_LATER_CACHE_KEY = 'xr_read_later_cache';
 var READ_LATER_CACHE_TTL_MS = 15 * 60 * 1000;
 var YOUTUBE_WATCHED_KEY_PREFIX = 'xr_youtube_watched:';
+var YOUTUBE_LOCAL_REFLECTIONS_KEY = 'xr_youtube_reflections';
+var YOUTUBE_LOCAL_REFLECTIONS_MAX = 100;
 
 function youtubeVideoId(videoUrl) {
   try {
@@ -43,6 +45,22 @@ async function rememberWatchedVideo(videoUrl, source) {
     }, resolve);
   });
   return true;
+}
+
+async function storeLocalYoutubeReflection(entry) {
+  try {
+    var existing = await new Promise(resolve => {
+      chrome.storage.local.get([YOUTUBE_LOCAL_REFLECTIONS_KEY], result => {
+        resolve(Array.isArray(result[YOUTUBE_LOCAL_REFLECTIONS_KEY]) ? result[YOUTUBE_LOCAL_REFLECTIONS_KEY] : []);
+      });
+    });
+    var next = [entry].concat(existing).slice(0, YOUTUBE_LOCAL_REFLECTIONS_MAX);
+    await new Promise(resolve => {
+      chrome.storage.local.set({ [YOUTUBE_LOCAL_REFLECTIONS_KEY]: next }, resolve);
+    });
+  } catch (error) {
+    console.warn('Could not save local YouTube reflection:', error);
+  }
 }
 
 const API_CONFIG = {
@@ -598,7 +616,7 @@ chrome.runtime.onMessage.addListener(function (msg, sender, reply) {
   }
 
   if (msg.action === 'youtube-annotation') {
-    apiRequest('/api/youtube-annotation', {
+    var reflectionPayload = {
       client_annotation_id: 'reflection-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
       client_visit_id: msg.visitId,
       url: msg.url,
@@ -606,8 +624,30 @@ chrome.runtime.onMessage.addListener(function (msg, sender, reply) {
       youtube_channel: msg.youtubeChannel || '',
       timestamp_seconds: null,
       annotation: msg.annotation
+    };
+    apiRequest('/api/youtube-annotation', reflectionPayload);
+    storeLocalYoutubeReflection({
+      id: reflectionPayload.client_annotation_id,
+      url: reflectionPayload.url,
+      youtube_title: reflectionPayload.youtube_title,
+      youtube_channel: reflectionPayload.youtube_channel,
+      annotation: reflectionPayload.annotation,
+      created_at: new Date().toISOString()
+    }).then(function () {
+      reply({ ok: true });
     });
-    reply({ ok: true });
+    return true;
+  }
+
+  if (msg.action === 'close-current-tab') {
+    if (sender && sender.tab && typeof sender.tab.id === 'number') {
+      chrome.tabs.remove(sender.tab.id, function () {
+        void chrome.runtime.lastError;
+        reply({ ok: true });
+      });
+    } else {
+      reply({ ok: false, error: 'No active tab to close' });
+    }
     return true;
   }
 

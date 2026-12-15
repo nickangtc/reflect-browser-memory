@@ -15,7 +15,7 @@ This document reflects the public scope of Reflect after removing privacy-sensit
 - YouTube timestamp annotations
 - YouTube annotation markers on the progress bar
 - YouTube annotation editing/deletion
-- YouTube watch reflections
+- YouTube watch reflections with upfront intention prompt and outcome check-in
 - Explicit, user-confirmed LinkedIn post reflections
 - Repeated timestamped metric snapshots for the same LinkedIn post
 - Configurable LinkedIn post-selector command

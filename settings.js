@@ -10,12 +10,13 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 function loadSettings() {
-  chrome.storage.local.get(['machineId', 'apiEnabled', 'apiBaseUrl', 'apiKey', 'linkedinProfileUrl', 'unsplashAccessKey'], function(result) {
+  chrome.storage.local.get(['machineId', 'apiEnabled', 'apiBaseUrl', 'apiKey', 'linkedinProfileUrl', 'unsplashAccessKey', 'youtubeOutcomePromptEnabled'], function(result) {
     // Machine ID
     document.getElementById('machineId').textContent = result.machineId || 'Not set';
 
     // API enabled toggle
     document.getElementById('apiEnabled').checked = result.apiEnabled === true;
+    document.getElementById('youtubeOutcomePromptEnabled').checked = result.youtubeOutcomePromptEnabled !== false;
 
     // Backend URL
     document.getElementById('apiBaseUrl').value = result.apiBaseUrl || '';
@@ -28,6 +29,7 @@ function loadSettings() {
 
 function saveSettings() {
   const apiEnabled = document.getElementById('apiEnabled').checked;
+  const youtubeOutcomePromptEnabled = document.getElementById('youtubeOutcomePromptEnabled').checked;
   const apiBaseUrl = document.getElementById('apiBaseUrl').value.trim();
   const apiKey = document.getElementById('apiKey').value.trim();
   const linkedinProfileUrl = document.getElementById('linkedinProfileUrl').value.trim();
@@ -56,6 +58,7 @@ function saveSettings() {
 
   chrome.storage.local.set({
     apiEnabled: apiEnabled,
+    youtubeOutcomePromptEnabled: youtubeOutcomePromptEnabled,
     apiBaseUrl: apiBaseUrl,
     apiKey: apiKey,
     linkedinProfileUrl: linkedinProfileUrl,

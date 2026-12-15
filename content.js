@@ -1503,11 +1503,109 @@
       var ytPollInterval = null;
       var ytVisitId = null;
       var ytTrackingGeneration = 0;
+      var activeTrackedVideoUrl = null;
+      var activeVideoGoal = null;
+      var skippedIntentUrls = {};
+      var activePauseGuard = null;
+      var activeVisibilityListener = null;
+      var ytAnnotationShown = false;
+      var ytOutcomePromptEnabled = true;
 
       function currentYouTubeVideoUrl() {
         var urlObj = new URL(location.href);
         var videoId = urlObj.searchParams.get('v');
         return videoId ? urlObj.origin + '/watch?v=' + videoId : null;
+      }
+
+      function currentYouTubeVideoId(videoUrl) {
+        try {
+          return new URL(videoUrl || location.href).searchParams.get('v');
+        } catch (e) {
+          return null;
+        }
+      }
+
+      function safePlayVideo(video) {
+        if (!video) return;
+        try {
+          var playPromise = video.play();
+          if (playPromise && typeof playPromise.catch === 'function') {
+            playPromise.catch(function () {});
+          }
+        } catch (e) { /* ignore autoplay policy rejections */ }
+      }
+
+      function releasePauseGuard(shouldResume) {
+        if (!activePauseGuard) return;
+        var guard = activePauseGuard;
+        activePauseGuard = null;
+        guard.release(shouldResume);
+      }
+
+      function createVideoPauseGuard() {
+        releasePauseGuard(false);
+
+        var active = true;
+        function pauseAnyVideo(target) {
+          if (!active) return;
+          var video = (target && target.tagName === 'VIDEO') ? target : document.querySelector('video');
+          if (video && !video.paused) {
+            try { video.pause(); } catch (e) {}
+          }
+        }
+
+        function onVideoPlay(e) {
+          if (e && e.target && e.target.tagName === 'VIDEO') {
+            pauseAnyVideo(e.target);
+          }
+        }
+
+        document.addEventListener('play', onVideoPlay, true);
+        document.addEventListener('playing', onVideoPlay, true);
+        pauseAnyVideo();
+
+        var guardInterval = setInterval(function () {
+          if (!active) {
+            clearInterval(guardInterval);
+            return;
+          }
+          pauseAnyVideo();
+        }, 250);
+
+        var guard = {
+          release: function (shouldResume) {
+            if (!active) return;
+            active = false;
+            clearInterval(guardInterval);
+            document.removeEventListener('play', onVideoPlay, true);
+            document.removeEventListener('playing', onVideoPlay, true);
+            if (shouldResume) {
+              var video = document.querySelector('video');
+              if (video && video.paused) safePlayVideo(video);
+            }
+          }
+        };
+        activePauseGuard = guard;
+        return guard;
+      }
+
+      function closeCurrentTab() {
+        safeSend({ action: 'close-current-tab' }, function (resp) {
+          if (chrome && chrome.runtime && chrome.runtime.lastError) {
+            try { window.close(); } catch (e) {}
+            return;
+          }
+          if (!resp || !resp.ok) {
+            try { window.close(); } catch (e) {}
+          }
+        });
+      }
+
+      function cleanupPendingVisibilityListener() {
+        if (activeVisibilityListener) {
+          document.removeEventListener('visibilitychange', activeVisibilityListener);
+          activeVisibilityListener = null;
+        }
       }
 
       // -- Annotation markers styles --
@@ -1606,30 +1704,93 @@
           '}',
           '.reflect-watched-badge .reflect-badge-count {',
           '  color: #fbbf24; font-weight: 650;',
+          '}',
+          '.reflect-watched-badge.reflect-goal-badge {',
+          '  max-width: min(520px, calc(100% - 32px));',
+          '  overflow: hidden;',
+          '}',
+          '.reflect-watched-badge .reflect-goal-text {',
+          '  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500;',
           '}'
         ].join('\n');
         (document.head || document.documentElement).appendChild(s);
       })();
+
+      function showGoalBadge(goalText) {
+        if (location.pathname !== '/watch' || !goalText) return;
+        if (reflectWatchedBadge && reflectWatchedBadge.parentNode) {
+          reflectWatchedBadge.remove();
+          reflectWatchedBadge = null;
+        }
+        var playerEl = document.querySelector('#movie_player') ||
+                       document.querySelector('.html5-video-player');
+        if (!playerEl) return;
+
+        reflectWatchedBadge = document.createElement('div');
+        reflectWatchedBadge.className = 'reflect-watched-badge reflect-goal-badge';
+
+        var iconSpan = document.createElement('span');
+        iconSpan.className = 'reflect-badge-icon';
+        iconSpan.textContent = '\u25CE';
+
+        var prefixSpan = document.createElement('span');
+        prefixSpan.className = 'reflect-badge-count';
+        prefixSpan.textContent = 'Goal:';
+
+        var textSpan = document.createElement('span');
+        textSpan.className = 'reflect-goal-text';
+        textSpan.textContent = goalText;
+
+        reflectWatchedBadge.appendChild(iconSpan);
+        reflectWatchedBadge.appendChild(prefixSpan);
+        reflectWatchedBadge.appendChild(textSpan);
+        playerEl.appendChild(reflectWatchedBadge);
+
+        var badgeEl = reflectWatchedBadge;
+        setTimeout(function () {
+          if (badgeEl.parentNode) badgeEl.classList.add('reflect-badge-hidden');
+        }, 3600);
+        setTimeout(function () {
+          if (badgeEl.parentNode) badgeEl.remove();
+          if (reflectWatchedBadge === badgeEl) reflectWatchedBadge = null;
+        }, 4050);
+      }
 
       function initYouTubeTracking() {
         ytTrackingGeneration += 1;
         var trackingGeneration = ytTrackingGeneration;
         // A pending delete belongs to the video being left; commit it before resetting marker state.
         if (undoToastCleanup) undoToastCleanup();
+        cleanupPendingVisibilityListener();
+        releasePauseGuard(false);
+        if (window.ReflectOutcomePrompt) window.ReflectOutcomePrompt.closeActiveModal('navigation');
 
         if (ytPollInterval) {
           clearInterval(ytPollInterval);
           ytPollInterval = null;
         }
-        if (location.pathname !== '/watch') return;
+        if (location.pathname !== '/watch') {
+          activeTrackedVideoUrl = null;
+          activeVideoGoal = null;
+          return;
+        }
 
         var videoUrl = currentYouTubeVideoUrl();
-        if (!videoUrl) return;
+        if (!videoUrl) {
+          activeTrackedVideoUrl = null;
+          activeVideoGoal = null;
+          return;
+        }
+
+        activeTrackedVideoUrl = videoUrl;
+        activeVideoGoal = null;
 
         // Generate a fresh visit ID for this video
         ytVisitId = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-        var ytAnnotationShown = false;
+        ytAnnotationShown = false;
         var watchedStatusResolved = false;
+        var videoMarkedWatched = false;
+        var upfrontModalOpened = false;
 
         // Clean up previous annotation markers and reset state
         hideAnnotationOverlay();
@@ -1639,6 +1800,109 @@
           reflectMarkerContainer.remove();
           reflectMarkerContainer = null;
         }
+
+        function maybePromptUpfrontIntent() {
+          if (!window.ReflectOutcomePrompt) return;
+          if (trackingGeneration !== ytTrackingGeneration || currentYouTubeVideoUrl() !== videoUrl) return;
+          if (!ytOutcomePromptEnabled || videoMarkedWatched || upfrontModalOpened) return;
+          if (skippedIntentUrls[videoUrl] || activeVideoGoal) return;
+
+          if (document.visibilityState === 'hidden') {
+            cleanupPendingVisibilityListener();
+            activeVisibilityListener = function () {
+              if (document.visibilityState === 'visible') {
+                cleanupPendingVisibilityListener();
+                maybePromptUpfrontIntent();
+              }
+            };
+            document.addEventListener('visibilitychange', activeVisibilityListener);
+            return;
+          }
+
+          upfrontModalOpened = true;
+          createVideoPauseGuard();
+          var meta = extractYouTubeMetadata();
+          var modalController = window.ReflectOutcomePrompt.openIntentModal({
+            eyebrow: 'Reflect \u00B7 Before You Watch',
+            contextTitle: meta.title,
+            contextSubtitle: meta.channel,
+            question: 'What are you trying to get out of this video?',
+            subtitle: 'Name a concrete outcome before you start \u2014 or leave now and save the time.',
+            placeholder: 'e.g. Learn how X works, decide whether to try Y, or grab one tactic to apply...',
+            leaveLabel: 'Leave & close tab',
+            skipLabel: 'Skip',
+            submitLabel: 'Start watching',
+            onSubmit: function (goal) {
+              activeVideoGoal = goal;
+              var latestMeta = extractYouTubeMetadata();
+              window.ReflectOutcomePrompt.saveIntent(videoUrl, {
+                surface: 'youtube',
+                goal: goal,
+                title: latestMeta.title,
+                channel: latestMeta.channel
+              });
+              releasePauseGuard(true);
+              showGoalBadge(goal);
+            },
+            onSkip: function () {
+              skippedIntentUrls[videoUrl] = true;
+              releasePauseGuard(true);
+            },
+            onLeave: function () {
+              releasePauseGuard(false);
+              closeCurrentTab();
+            },
+            onCleanup: function (reason) {
+              if (reason !== 'submit' && reason !== 'skip' && reason !== 'leave') {
+                releasePauseGuard(false);
+              }
+            }
+          });
+
+          // YouTube SPA navigation can finish updating the heading slightly after URL changes.
+          [350, 1000].forEach(function (delay) {
+            setTimeout(function () {
+              if (trackingGeneration !== ytTrackingGeneration || currentYouTubeVideoUrl() !== videoUrl) return;
+              if (modalController && !modalController.isClosed()) {
+                var refreshed = extractYouTubeMetadata();
+                modalController.updateContext({
+                  title: refreshed.title,
+                  subtitle: refreshed.channel
+                });
+              }
+            }, delay);
+          });
+        }
+
+        // Fast local check for setting, local watched status, and any active goal from this session.
+        var videoId = currentYouTubeVideoId(videoUrl);
+        var watchedKey = videoId ? ('xr_youtube_watched:' + videoId) : null;
+        var storageKeys = ['youtubeOutcomePromptEnabled'];
+        if (watchedKey) storageKeys.push(watchedKey);
+        try {
+          chrome.storage.local.get(storageKeys, function (res) {
+            if (trackingGeneration !== ytTrackingGeneration || currentYouTubeVideoUrl() !== videoUrl) return;
+            ytOutcomePromptEnabled = !(res && res.youtubeOutcomePromptEnabled === false);
+            if (watchedKey && res && res[watchedKey]) {
+              videoMarkedWatched = true;
+              return;
+            }
+            if (!window.ReflectOutcomePrompt) return;
+            window.ReflectOutcomePrompt.getActiveIntent(videoUrl, function (intent) {
+              if (trackingGeneration !== ytTrackingGeneration || currentYouTubeVideoUrl() !== videoUrl) return;
+              if (intent && intent.goal) {
+                activeVideoGoal = intent.goal;
+                setTimeout(function () {
+                  if (trackingGeneration === ytTrackingGeneration && currentYouTubeVideoUrl() === videoUrl) {
+                    showGoalBadge(intent.goal);
+                  }
+                }, 800);
+                return;
+              }
+              maybePromptUpfrontIntent();
+            });
+          });
+        } catch (e) { /* ignore extension context errors */ }
 
         // Fetch and render annotation markers for this video (delayed to let video load).
         setTimeout(function () {
@@ -1658,6 +1922,7 @@
           watchedStatusResolved = true;
           if (!response || !response.watched) return;
 
+          videoMarkedWatched = true;
           ytAnnotationShown = true;
           if (ytPollInterval) {
             clearInterval(ytPollInterval);
@@ -1689,7 +1954,7 @@
 
             // Reaching the reflection point counts as watched even if the prompt is dismissed.
             safeSend({ action: 'mark-video-watched', videoUrl: videoUrl });
-            showYtPrompt(ytVisitId, video);
+            showYtPrompt(ytVisitId, video, { manual: false });
           }
         }, 2000);
       }
@@ -2223,72 +2488,138 @@
         });
       }
 
-      function showYtPrompt(ytVisitId, video) {
-        // Pause autoplay so user can finish reflecting
-        if (video && !video.paused) video.pause();
+      function showYtPrompt(visitId, video) {
+        var cleanVideoUrl = currentYouTubeVideoUrl();
+        if (!cleanVideoUrl) return;
 
-        var el = document.createElement('div');
-        el.className = 'hltr-note-prompt';
-        el.style.zIndex = '9999999';
+        var targetVideo = video || document.querySelector('video');
+        var wasPaused = targetVideo ? targetVideo.paused : true;
+        var youtubeMetadata = extractYouTubeMetadata();
 
-        var label = document.createElement('label');
-        label.textContent = 'Reflect';
+        function openWithGoal(goalText) {
+          if (window.ReflectOutcomePrompt) {
+            createVideoPauseGuard();
+            window.ReflectOutcomePrompt.openCheckInModal({
+              eyebrow: goalText ? 'Reflect \u00B7 Check-In' : 'Reflect \u00B7 Wrap Up',
+              contextTitle: youtubeMetadata.title,
+              contextSubtitle: youtubeMetadata.channel,
+              goal: goalText || '',
+              questionWithGoal: 'Did you get what you wanted?',
+              questionWithoutGoal: 'What did you get out of this video?',
+              placeholder: 'Key takeaway and what you will do right after this...',
+              dismissLabel: 'Dismiss',
+              saveAndCloseLabel: 'Save & close tab',
+              saveLabel: 'Save',
+              onSave: function (payload) {
+                ytAnnotationShown = true;
+                if (ytPollInterval) {
+                  clearInterval(ytPollInterval);
+                  ytPollInterval = null;
+                }
+                safeSend({ action: 'mark-video-watched', videoUrl: cleanVideoUrl });
+                window.ReflectOutcomePrompt.markIntentCompleted(cleanVideoUrl);
+                activeVideoGoal = null;
 
-        var input = document.createElement('textarea');
-        input.rows = 1;
-        input.placeholder = 'What did you learn from this video?';
-        input.addEventListener('input', function () { autoSizeAnnotationTextarea(input); });
+                var latestMeta = extractYouTubeMetadata();
+                safeSend({
+                  action: 'youtube-annotation',
+                  visitId: visitId || ytVisitId,
+                  url: cleanVideoUrl,
+                  annotation: payload.formatted,
+                  youtubeTitle: latestMeta.title,
+                  youtubeChannel: latestMeta.channel
+                }, function () {
+                  if (payload.closeTab) {
+                    releasePauseGuard(false);
+                    closeCurrentTab();
+                  }
+                });
 
-        var dismiss = document.createElement('button');
-        dismiss.className = 'hltr-note-dismiss';
-        dismiss.textContent = '\u00d7';
-
-        el.appendChild(label);
-        el.appendChild(input);
-        el.appendChild(dismiss);
-        document.body.appendChild(el);
-        setTimeout(function () { input.focus(); }, 100);
-
-        var autoClose = setTimeout(function () { close(); }, 30000);
-        input.addEventListener('input', function () {
-          if (input.value.length > 0 && autoClose) {
-            clearTimeout(autoClose);
-            autoClose = null;
-          }
-        });
-
-        function submit() {
-          if (autoClose) clearTimeout(autoClose);
-          var note = input.value.trim();
-          if (note) {
-            var urlObj = new URL(location.href);
-            var vParam = urlObj.searchParams.get('v');
-            var cleanVideoUrl = urlObj.origin + urlObj.pathname + (vParam ? '?v=' + vParam : '');
-            var youtubeMetadata = extractYouTubeMetadata();
-            safeSend({
-              action: 'youtube-annotation',
-              visitId: ytVisitId,
-              url: cleanVideoUrl,
-              annotation: note,
-              youtubeTitle: youtubeMetadata.title,
-              youtubeChannel: youtubeMetadata.channel
+                if (!payload.closeTab) {
+                  releasePauseGuard(!wasPaused);
+                  showToast('Reflection saved', 'success', 2500);
+                }
+              },
+              onLeave: function () {
+                releasePauseGuard(false);
+                closeCurrentTab();
+              },
+              onDismiss: function () {
+                releasePauseGuard(!wasPaused);
+              },
+              onCleanup: function (reason) {
+                if (reason !== 'save' && reason !== 'dismiss' && reason !== 'leave') {
+                  releasePauseGuard(false);
+                }
+              }
             });
+            return;
           }
-          el.remove();
-          if (video && video.paused) video.play();
+
+          // Fallback if outcome-prompt.js is unavailable.
+          if (targetVideo && !targetVideo.paused) targetVideo.pause();
+          var el = document.createElement('div');
+          el.className = 'hltr-note-prompt';
+          el.style.zIndex = '9999999';
+
+          var label = document.createElement('label');
+          label.textContent = 'Reflect';
+
+          var input = document.createElement('textarea');
+          input.rows = 1;
+          input.placeholder = 'What did you learn from this video?';
+          input.addEventListener('input', function () { autoSizeAnnotationTextarea(input); });
+
+          var dismiss = document.createElement('button');
+          dismiss.className = 'hltr-note-dismiss';
+          dismiss.textContent = '\u00d7';
+
+          el.appendChild(label);
+          el.appendChild(input);
+          el.appendChild(dismiss);
+          document.body.appendChild(el);
+          setTimeout(function () { input.focus(); }, 100);
+
+          function submit() {
+            var note = input.value.trim();
+            if (note) {
+              safeSend({
+                action: 'youtube-annotation',
+                visitId: visitId || ytVisitId,
+                url: cleanVideoUrl,
+                annotation: note,
+                youtubeTitle: youtubeMetadata.title,
+                youtubeChannel: youtubeMetadata.channel
+              });
+            }
+            el.remove();
+            if (targetVideo && !wasPaused) safePlayVideo(targetVideo);
+          }
+
+          function close() {
+            el.remove();
+            if (targetVideo && !wasPaused) safePlayVideo(targetVideo);
+          }
+
+          input.addEventListener('keydown', function (e) {
+            e.stopPropagation();
+            if (e.key === 'Enter') submit();
+            else if (e.key === 'Escape') close();
+          });
+          dismiss.addEventListener('click', close);
         }
 
-        function close() {
-          if (autoClose) clearTimeout(autoClose);
-          el.remove();
-          if (video && video.paused) video.play();
+        if (activeVideoGoal) {
+          openWithGoal(activeVideoGoal);
+          return;
         }
-
-        input.addEventListener('keydown', function (e) {
-          if (e.key === 'Enter') submit();
-          else if (e.key === 'Escape') close();
-        });
-        dismiss.addEventListener('click', close);
+        if (window.ReflectOutcomePrompt) {
+          window.ReflectOutcomePrompt.getActiveIntent(cleanVideoUrl, function (intent) {
+            openWithGoal(intent && intent.goal ? intent.goal : '');
+          });
+          return;
+        }
+        openWithGoal('');
       }
 
       // -- Mid-stream YouTube annotation (Cmd+Shift+A) --
@@ -2472,10 +2803,17 @@
         dismiss.addEventListener('click', close);
       }
 
-      // Listen for annotate-youtube command from background
+      // Listen for YouTube commands from background and popup
       chrome.runtime.onMessage.addListener(function (msg, sender, reply) {
         if (msg.action === 'annotate-youtube') {
           showYtAnnotationPrompt();
+          reply({ ok: true });
+        } else if (msg.action === 'open-youtube-checkin') {
+          if (location.pathname !== '/watch' || !currentYouTubeVideoUrl()) {
+            reply({ ok: false, error: 'Not on a YouTube watch page' });
+            return false;
+          }
+          showYtPrompt(ytVisitId, document.querySelector('video'), { manual: true });
           reply({ ok: true });
         }
         return false;
@@ -2501,6 +2839,9 @@
 
       chrome.storage.onChanged.addListener(function (changes) {
         if (changes.hltr_yt_shortcut) ytShortcut = changes.hltr_yt_shortcut.newValue;
+        if (changes.youtubeOutcomePromptEnabled) {
+          ytOutcomePromptEnabled = changes.youtubeOutcomePromptEnabled.newValue !== false;
+        }
       });
 
       document.addEventListener('keydown', function (e) {
@@ -2514,10 +2855,13 @@
       // Run on initial load (direct navigation to /watch)
       initYouTubeTracking();
 
-      // Re-run on YouTube SPA navigation
+      // Re-run quickly on YouTube SPA navigation, ignoring duplicate events for the same video.
       document.addEventListener('yt-navigate-finish', function () {
-        // Small delay to let YouTube update location.pathname
-        setTimeout(initYouTubeTracking, 1500);
+        setTimeout(function () {
+          var nextUrl = location.pathname === '/watch' ? currentYouTubeVideoUrl() : null;
+          if (nextUrl === activeTrackedVideoUrl) return;
+          initYouTubeTracking();
+        }, 250);
       });
     }
   })();

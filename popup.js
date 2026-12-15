@@ -11,6 +11,9 @@
   var readLaterStatus = document.getElementById('read-later-status');
   var socialPostBtn = document.getElementById('social-post-btn');
   var socialPostStatus = document.getElementById('social-post-status');
+  var youtubeCheckinSection = document.getElementById('youtube-checkin-section');
+  var youtubeCheckinBtn = document.getElementById('youtube-checkin-btn');
+  var youtubeCheckinStatus = document.getElementById('youtube-checkin-status');
   var socialShortcutDisplay = document.getElementById('social-shortcut-display');
   var socialShortcutChangeBtn = document.getElementById('social-shortcut-change');
 
@@ -181,6 +184,33 @@
 
   loadSocialShortcut();
   initSocialPostCapture();
+
+  // ========== YouTube Outcome Check-In ==========
+  function initYouTubeCheckIn() {
+    chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
+      var tab = tabs && tabs[0];
+      if (!tab || !tab.url) return;
+      var isYouTubeWatch = false;
+      try {
+        var parsed = new URL(tab.url);
+        isYouTubeWatch = /(^|\.)youtube\.com$/i.test(parsed.hostname) && parsed.pathname === '/watch' && !!parsed.searchParams.get('v');
+      } catch (e) {}
+      if (!isYouTubeWatch) return;
+
+      youtubeCheckinSection.style.display = '';
+      youtubeCheckinBtn.addEventListener('click', function () {
+        chrome.tabs.sendMessage(tab.id, { action: 'open-youtube-checkin' }, function (response) {
+          if (chrome.runtime.lastError || !response || !response.ok) {
+            youtubeCheckinStatus.textContent = 'Reload the YouTube tab and try again';
+            return;
+          }
+          window.close();
+        });
+      });
+    });
+  }
+
+  initYouTubeCheckIn();
 
   // ========== Read Later ==========
   function initReadLater() {

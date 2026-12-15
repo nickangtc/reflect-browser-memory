@@ -2,6 +2,10 @@
 
 Read `CLAUDE.md` for the repository architecture, current scope, deployment constraints, and required checks. Its instructions apply to all coding agents despite the filename.
 
+## Extension Versioning
+
+- Always bump `"version"` in `manifest.json` when making user-facing Chrome extension changes (minor `x.Y.0` for new features, patch `x.y.Z` for fixes and small tweaks).
+
 ## Social Post Reflections
 
 Before changing LinkedIn capture, social-post persistence, or any future consumer API, read [`docs/social-post-reflections/README.md`](docs/social-post-reflections/README.md) completely.
