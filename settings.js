@@ -9,8 +9,22 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('saveBtn').addEventListener('click', saveSettings);
 });
 
+let initialCalmImageKeywords = '';
+let initialUnsplashAccessKey = '';
+
+function formatCalmKeywordsSetting(raw) {
+  if (typeof window !== 'undefined' && window.ReflectCalmImages) {
+    return window.ReflectCalmImages.formatCalmKeywords(raw);
+  }
+  return String(raw || '')
+    .split(/[,;\r\n]+/)
+    .map(function(part) { return part.trim().replace(/\s+/g, ' '); })
+    .filter(Boolean)
+    .join(', ');
+}
+
 function loadSettings() {
-  chrome.storage.local.get(['machineId', 'apiEnabled', 'apiBaseUrl', 'apiKey', 'linkedinProfileUrl', 'unsplashAccessKey', 'youtubeOutcomePromptEnabled'], function(result) {
+  chrome.storage.local.get(['machineId', 'apiEnabled', 'apiBaseUrl', 'apiKey', 'linkedinProfileUrl', 'unsplashAccessKey', 'calmImageKeywords', 'youtubeOutcomePromptEnabled'], function(result) {
     // Machine ID
     document.getElementById('machineId').textContent = result.machineId || 'Not set';
 
@@ -22,7 +36,11 @@ function loadSettings() {
     document.getElementById('apiBaseUrl').value = result.apiBaseUrl || '';
     document.getElementById('apiKey').value = result.apiKey || '';
     document.getElementById('linkedinProfileUrl').value = result.linkedinProfileUrl || '';
-    document.getElementById('unsplashAccessKey').value = result.unsplashAccessKey || '';
+    initialUnsplashAccessKey = result.unsplashAccessKey || '';
+    document.getElementById('unsplashAccessKey').value = initialUnsplashAccessKey;
+    initialCalmImageKeywords = formatCalmKeywordsSetting(result.calmImageKeywords || '');
+    const calmKeywordsEl = document.getElementById('calmImageKeywords');
+    if (calmKeywordsEl) calmKeywordsEl.value = initialCalmImageKeywords;
   });
 }
 
@@ -34,6 +52,9 @@ function saveSettings() {
   const apiKey = document.getElementById('apiKey').value.trim();
   const linkedinProfileUrl = document.getElementById('linkedinProfileUrl').value.trim();
   const unsplashAccessKey = document.getElementById('unsplashAccessKey').value.trim();
+  const calmKeywordsEl = document.getElementById('calmImageKeywords');
+  const calmImageKeywords = formatCalmKeywordsSetting(calmKeywordsEl ? calmKeywordsEl.value : '');
+  if (calmKeywordsEl) calmKeywordsEl.value = calmImageKeywords;
 
   // Validate URL
   if (apiBaseUrl && !isValidUrl(apiBaseUrl)) {
@@ -56,14 +77,23 @@ function saveSettings() {
     return;
   }
 
-  chrome.storage.local.set({
+  const payload = {
     apiEnabled: apiEnabled,
     youtubeOutcomePromptEnabled: youtubeOutcomePromptEnabled,
     apiBaseUrl: apiBaseUrl,
     apiKey: apiKey,
     linkedinProfileUrl: linkedinProfileUrl,
-    unsplashAccessKey: unsplashAccessKey
-  }, function() {
+    unsplashAccessKey: unsplashAccessKey,
+    calmImageKeywords: calmImageKeywords
+  };
+
+  if (calmImageKeywords !== initialCalmImageKeywords || unsplashAccessKey !== initialUnsplashAccessKey) {
+    payload.reflect_newtab_calm_image = null;
+  }
+
+  chrome.storage.local.set(payload, function() {
+    initialCalmImageKeywords = calmImageKeywords;
+    initialUnsplashAccessKey = unsplashAccessKey;
     showStatus('Settings saved successfully!', 'success');
 
     // Notify background script to reload config

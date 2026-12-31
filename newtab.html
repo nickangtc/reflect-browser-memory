@@ -121,7 +121,289 @@
     .calm-scrim {
       position: absolute;
       inset: 0;
-      background: linear-gradient(to bottom, rgba(0,0,0,0.14), rgba(0,0,0,0) 34%, rgba(0,0,0,0.18));
+      background: linear-gradient(to bottom, rgba(0,0,0,0.14), rgba(0,0,0,0) 34%, rgba(0,0,0,0.22));
+      pointer-events: none;
+    }
+
+    .calm-controls {
+      position: fixed;
+      right: 22px;
+      bottom: 22px;
+      z-index: 120;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 10px;
+    }
+
+    .calm-controls-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      opacity: 0.55;
+      transition: opacity 0.2s ease;
+    }
+
+    .calm-controls:hover .calm-controls-bar,
+    .calm-controls:focus-within .calm-controls-bar,
+    .calm-controls.open .calm-controls-bar {
+      opacity: 1;
+    }
+
+    .calm-control-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 34px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.2);
+      background: rgba(18, 20, 22, 0.46);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: rgba(255,255,255,0.92);
+      font-family: 'DM Sans', sans-serif;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+    }
+
+    .calm-control-btn:hover {
+      background: rgba(18, 20, 22, 0.72);
+      border-color: rgba(255,255,255,0.34);
+    }
+
+    .calm-control-btn:focus-visible {
+      outline: 2px solid rgba(255,255,255,0.85);
+      outline-offset: 2px;
+    }
+
+    .calm-control-btn.icon-only {
+      width: 34px;
+      padding: 0;
+      justify-content: center;
+    }
+
+    .calm-control-btn svg {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+    }
+
+    .calm-control-btn.is-loading svg {
+      animation: calmSpin 0.8s linear infinite;
+    }
+
+    @keyframes calmSpin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    .calm-keywords-count {
+      display: none;
+      font-size: 11px;
+      line-height: 1;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.18);
+      color: #fff;
+    }
+
+    .calm-keywords-count.has-keywords {
+      display: inline-block;
+    }
+
+    .calm-keywords-popover {
+      display: none;
+      width: min(340px, calc(100vw - 44px));
+      padding: 16px;
+      border-radius: 14px;
+      border: 1px solid rgba(255,255,255,0.16);
+      background: rgba(20, 22, 24, 0.82);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      box-shadow: 0 18px 44px rgba(0,0,0,0.42);
+      color: rgba(255,255,255,0.92);
+    }
+
+    .calm-controls.open .calm-keywords-popover {
+      display: block;
+      animation: modalIn 0.16s ease;
+    }
+
+    .calm-popover-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
+    .calm-popover-title {
+      font-size: 14px;
+      font-weight: 500;
+      color: #fff;
+    }
+
+    .calm-popover-close {
+      background: none;
+      border: none;
+      color: rgba(255,255,255,0.62);
+      font-size: 20px;
+      line-height: 1;
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .calm-popover-close:hover {
+      background: rgba(255,255,255,0.12);
+      color: #fff;
+    }
+
+    .calm-popover-help {
+      font-size: 12px;
+      line-height: 1.45;
+      color: rgba(255,255,255,0.66);
+      margin-bottom: 10px;
+    }
+
+    .calm-keywords-input {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.18);
+      background: rgba(255,255,255,0.09);
+      color: #fff;
+      font-family: 'DM Sans', sans-serif;
+      font-size: 13px;
+      outline: none;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .calm-keywords-input::placeholder {
+      color: rgba(255,255,255,0.42);
+    }
+
+    .calm-keywords-input:focus {
+      border-color: rgba(255,255,255,0.45);
+      background: rgba(255,255,255,0.13);
+    }
+
+    .calm-keywords-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 10px;
+    }
+
+    .calm-keywords-chips:empty {
+      display: none;
+    }
+
+    .calm-keyword-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 8px 4px 10px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.14);
+      color: rgba(255,255,255,0.92);
+      font-size: 12px;
+      line-height: 1.2;
+    }
+
+    .calm-keyword-chip-remove {
+      background: none;
+      border: none;
+      color: rgba(255,255,255,0.68);
+      font-size: 14px;
+      line-height: 1;
+      padding: 0 2px;
+      cursor: pointer;
+    }
+
+    .calm-keyword-chip-remove:hover {
+      color: #fff;
+    }
+
+    .calm-popover-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .calm-popover-save {
+      padding: 7px 13px;
+      border-radius: 8px;
+      border: none;
+      background: #fff;
+      color: #1c1b19;
+      font-family: 'DM Sans', sans-serif;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: opacity 0.15s ease;
+    }
+
+    .calm-popover-save:hover {
+      opacity: 0.9;
+    }
+
+    .calm-popover-reset {
+      background: none;
+      border: none;
+      color: rgba(255,255,255,0.66);
+      font-family: 'DM Sans', sans-serif;
+      font-size: 12px;
+      cursor: pointer;
+      padding: 6px 4px;
+    }
+
+    .calm-popover-reset:hover {
+      color: #fff;
+      text-decoration: underline;
+    }
+
+    .calm-popover-reset[hidden] {
+      display: none;
+    }
+
+    .calm-popover-meta {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(255,255,255,0.12);
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: rgba(255,255,255,0.62);
+    }
+
+    .calm-popover-meta:empty {
+      display: none;
+    }
+
+    .calm-popover-meta a,
+    .calm-popover-meta-link {
+      color: rgba(255,255,255,0.88);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      background: none;
+      border: none;
+      padding: 0;
+      font: inherit;
+      cursor: pointer;
+    }
+
+    .calm-popover-meta-note {
+      margin-top: 6px;
+      color: rgba(255,224,178,0.92);
     }
 
     /* ---- LIBRARY TAB ---- */
@@ -1616,6 +1898,39 @@
   <div class="tab-panel calm-panel active" id="panel-calm">
     <img class="calm-image" id="calm-image" alt="">
     <div class="calm-scrim"></div>
+    <div class="calm-controls" id="calm-controls">
+      <div class="calm-keywords-popover" id="calm-keywords-popover" role="dialog" aria-label="Home image keywords">
+        <div class="calm-popover-header">
+          <span class="calm-popover-title">Image roster keywords</span>
+          <button type="button" class="calm-popover-close" id="calm-popover-close" aria-label="Close">&times;</button>
+        </div>
+        <div class="calm-popover-help">Comma-separated topics for your home tab images. Leave blank for calm nature.</div>
+        <form id="calm-keywords-form">
+          <input type="text" class="calm-keywords-input" id="calm-keywords-input" placeholder="e.g. kyoto, misty mountains, architecture" autocomplete="off">
+          <div class="calm-keywords-chips" id="calm-keywords-chips"></div>
+          <div class="calm-popover-actions">
+            <button type="submit" class="calm-popover-save" id="calm-keywords-save">Save &amp; refresh</button>
+            <button type="button" class="calm-popover-reset" id="calm-keywords-reset" hidden>Reset to default</button>
+          </div>
+        </form>
+        <div class="calm-popover-meta" id="calm-popover-meta"></div>
+      </div>
+      <div class="calm-controls-bar">
+        <button type="button" class="calm-control-btn icon-only" id="calm-refresh-btn" title="Show another image" aria-label="Show another image">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.68"/>
+            <path d="M13.5 2.5v2.75h-2.75"/>
+          </svg>
+        </button>
+        <button type="button" class="calm-control-btn" id="calm-keywords-btn" aria-expanded="false" aria-controls="calm-keywords-popover">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2.5 4h11M4.5 8h7M6.5 12h3"/>
+          </svg>
+          <span>Keywords</span>
+          <span class="calm-keywords-count" id="calm-keywords-count"></span>
+        </button>
+      </div>
+    </div>
   </div>
 
   <!-- LIBRARY -->
@@ -1731,6 +2046,7 @@
     </div>
   </div>
 
+  <script src="calm-images.js"></script>
   <script src="newtab.js"></script>
 </body>
 </html>

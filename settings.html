@@ -291,6 +291,14 @@
     </div>
 
     <div style="margin-top: 24px;">
+      <label for="calmImageKeywords">Home Tab Image Keywords</label>
+      <input type="text" id="calmImageKeywords" placeholder="e.g. kyoto, misty mountains, minimalist architecture">
+      <div class="help-text">
+        Comma-separated topics used to determine the roster of images shown on the Today (home) tab. Leave blank for default peaceful nature scenes. You can also edit these directly from the Today tab.
+      </div>
+    </div>
+
+    <div style="margin-top: 24px;">
       <label>Machine ID</label>
       <div class="machine-id" id="machineId">Loading...</div>
       <div class="help-text">
@@ -309,6 +317,7 @@
     <div class="status" id="outboxStatus"></div>
   </div>
 
+  <script src="calm-images.js"></script>
   <script src="settings.js"></script>
 </body>
 </html>

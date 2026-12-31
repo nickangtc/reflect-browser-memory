@@ -3,91 +3,18 @@
   var apiKey = '';
   var apiEnabled = false;
   var unsplashAccessKey = '';
+  var calmImageKeywords = '';
   var calmPhoto = null;
+  var calmPhotoMeta = { matchedKeyword: '', fallbackUnmatched: false };
+  var calmLoadSeq = 0;
+  var calmControlsBound = false;
+  var calmImages = window.ReflectCalmImages;
   var CALM_IMAGE_KEY = 'reflect_newtab_calm_image';
   var CALM_HISTORY_KEY = 'reflect_newtab_calm_history';
+  var CALM_LAST_KEYWORD_KEY = 'reflect_newtab_calm_last_keyword';
+  var CALM_KEYWORDS_KEY = 'calmImageKeywords';
   var CALM_HISTORY_LIMIT = 10;
-  var CALM_QUERY = 'peaceful nature landscape water forest mountains sky';
   var calmMidnightTimer = null;
-  var FALLBACK_CALM_IMAGES = [
-    {
-      id: 'fallback-mountain-lake',
-      description: 'Still mountain lake at sunrise',
-      urls: { regular: 'https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=2200&q=85' },
-      user: { name: 'Unsplash', links: { html: 'https://unsplash.com' } },
-      links: { html: 'https://unsplash.com' }
-    },
-    {
-      id: 'fallback-forest-light',
-      description: 'Soft morning light in a quiet forest',
-      urls: { regular: 'https://images.unsplash.com/photo-1448375240586-882707db888b?auto=format&fit=crop&w=2200&q=85' },
-      user: { name: 'Unsplash', links: { html: 'https://unsplash.com' } },
-      links: { html: 'https://unsplash.com' }
-    },
-    {
-      id: 'fallback-ocean-horizon',
-      description: 'Calm ocean horizon under an open sky',
-      urls: { regular: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=2200&q=85' },
-      user: { name: 'Unsplash', links: { html: 'https://unsplash.com' } },
-      links: { html: 'https://unsplash.com' }
-    },
-    {
-      id: 'fallback-meadow',
-      description: 'Open green meadow below distant mountains',
-      urls: { regular: 'https://images.unsplash.com/photo-1472214103451-9374bd1c798e?auto=format&fit=crop&w=2200&q=85' },
-      user: { name: 'Unsplash', links: { html: 'https://unsplash.com' } },
-      links: { html: 'https://unsplash.com' }
-    },
-    {
-      id: 'fallback-soft-clouds',
-      description: 'A wide peaceful sky filled with soft clouds',
-      urls: { regular: 'https://images.unsplash.com/photo-1500534314209-a25ddb2bd429?auto=format&fit=crop&w=2200&q=85' },
-      user: { name: 'Unsplash', links: { html: 'https://unsplash.com' } },
-      links: { html: 'https://unsplash.com' }
-    },
-    {
-      id: 'fallback-quiet-river',
-      description: 'A quiet river winding through green hills',
-      urls: { regular: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=2200&q=85' },
-      user: { name: 'Unsplash', links: { html: 'https://unsplash.com' } },
-      links: { html: 'https://unsplash.com' }
-    },
-    {
-      id: 'fallback-alpine-valley',
-      description: 'An alpine valley under gentle morning light',
-      urls: { regular: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=2200&q=85' },
-      user: { name: 'Unsplash', links: { html: 'https://unsplash.com' } },
-      links: { html: 'https://unsplash.com' }
-    },
-    {
-      id: 'fallback-open-road',
-      description: 'An open road crossing a vast peaceful landscape',
-      urls: { regular: 'https://images.unsplash.com/photo-1469474968028-56623f02e42e?auto=format&fit=crop&w=2200&q=85' },
-      user: { name: 'Unsplash', links: { html: 'https://unsplash.com' } },
-      links: { html: 'https://unsplash.com' }
-    },
-    {
-      id: 'fallback-deep-woods',
-      description: 'Tall trees standing quietly in deep woods',
-      urls: { regular: 'https://images.unsplash.com/photo-1447752875215-b2761acb3c5d?auto=format&fit=crop&w=2200&q=85' },
-      user: { name: 'Unsplash', links: { html: 'https://unsplash.com' } },
-      links: { html: 'https://unsplash.com' }
-    },
-    {
-      id: 'fallback-soft-coast',
-      description: 'A soft coastline meeting a clear blue horizon',
-      urls: { regular: 'https://images.unsplash.com/photo-1501785888041-af3ef285b470?auto=format&fit=crop&w=2200&q=85' },
-      user: { name: 'Unsplash', links: { html: 'https://unsplash.com' } },
-      links: { html: 'https://unsplash.com' }
-    },
-    {
-      id: 'fallback-mist-valley',
-      description: 'Mist drifting over a green valley at dawn',
-      urls: { regular: 'https://images.unsplash.com/photo-1511884642898-4c92249e20b6?auto=format&fit=crop&w=2200&q=85' },
-      user: { name: 'Unsplash', links: { html: 'https://unsplash.com' } },
-      links: { html: 'https://unsplash.com' }
-    }
-  ];
 
   function hasChromeStorage() {
     return typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local;
@@ -126,11 +53,12 @@
 
   // ---- Config ----
   function loadConfig(cb) {
-    storageGet(['apiKey', 'apiBaseUrl', 'apiEnabled', 'unsplashAccessKey'], function(r) {
+    storageGet(['apiKey', 'apiBaseUrl', 'apiEnabled', 'unsplashAccessKey', CALM_KEYWORDS_KEY], function(r) {
       apiKey = r.apiKey || '';
       API_BASE = r.apiBaseUrl || '';
       apiEnabled = r.apiEnabled === true;
       unsplashAccessKey = r.unsplashAccessKey || '';
+      calmImageKeywords = typeof r[CALM_KEYWORDS_KEY] === 'string' ? r[CALM_KEYWORDS_KEY] : '';
       cb();
     });
   }
@@ -328,37 +256,88 @@
     }
   }
 
-  function fetchUnsplashPhoto(history) {
+  function fetchUnsplashPhotoForQuery(query, history, maxAttempts) {
+    var lastPhoto = null;
+    var attempt = 0;
+
+    function nextAttempt() {
+      if (attempt >= maxAttempts) {
+        return Promise.resolve({ photo: null, fallbackCandidate: lastPhoto });
+      }
+      attempt++;
+      var url = 'https://api.unsplash.com/photos/random?orientation=landscape&content_filter=high&query=' + encodeURIComponent(query);
+      return fetch(url, {
+        headers: {
+          Authorization: 'Client-ID ' + unsplashAccessKey,
+          'Accept-Version': 'v1'
+        }
+      }).then(function(r) {
+        if (!r.ok) {
+          var err = new Error('Unsplash HTTP ' + r.status);
+          err.status = r.status;
+          throw err;
+        }
+        return r.json();
+      }).then(function(photo) {
+        var normalized = normalizeUnsplashPhoto(photo);
+        lastPhoto = normalized;
+        if (history.indexOf(normalized.id) !== -1) {
+          return nextAttempt();
+        }
+        return { photo: normalized, fallbackCandidate: normalized };
+      }).catch(function(err) {
+        // Stop retrying this keyword on HTTP 404 (no matching photos) or auth/rate errors
+        if (err && (err.status === 404 || err.status === 401 || err.status === 403 || err.status === 429)) {
+          return { photo: null, fallbackCandidate: lastPhoto };
+        }
+        return nextAttempt();
+      });
+    }
+
+    return nextAttempt();
+  }
+
+  function fetchUnsplashPhoto(history, keywords, lastKeyword) {
     if (!unsplashAccessKey) return Promise.reject(new Error('Unsplash access key is not configured'));
 
-    var attempts = [0, 1, 2, 3, 4];
-    var lastPhoto = null;
+    var hasCustomKeywords = keywords.length > 0;
+    var queryPlan = calmImages.buildQueryPlan(keywords, lastKeyword);
+    var attemptsPerQuery = queryPlan.length > 1 ? 3 : 5;
+    var fallbackResult = null;
+    var idx = 0;
 
-    return attempts.reduce(function(promise) {
-      return promise.catch(function() {
-        var url = 'https://api.unsplash.com/photos/random?orientation=landscape&content_filter=high&query=' + encodeURIComponent(CALM_QUERY);
-        return fetch(url, {
-          headers: {
-            Authorization: 'Client-ID ' + unsplashAccessKey,
-            'Accept-Version': 'v1'
-          }
-        }).then(function(r) {
-          if (!r.ok) throw new Error('Unsplash HTTP ' + r.status);
-          return r.json();
-        }).then(function(photo) {
-          var normalized = normalizeUnsplashPhoto(photo);
-          lastPhoto = normalized;
-          if (history.indexOf(normalized.id) !== -1) {
-            throw new Error('Recently used image');
-          }
-          triggerUnsplashDownload(normalized);
-          return normalized;
-        });
+    function tryNextQuery() {
+      if (idx >= queryPlan.length) {
+        if (fallbackResult) {
+          triggerUnsplashDownload(fallbackResult.photo);
+          return Promise.resolve(fallbackResult);
+        }
+        return Promise.reject(new Error('No matching Unsplash photo found'));
+      }
+
+      var query = queryPlan[idx++];
+      return fetchUnsplashPhotoForQuery(query, history, attemptsPerQuery).then(function(res) {
+        var matchedKeyword = hasCustomKeywords ? query : '';
+        if (res.photo) {
+          triggerUnsplashDownload(res.photo);
+          return {
+            photo: res.photo,
+            matchedKeyword: matchedKeyword,
+            fallbackUnmatched: false
+          };
+        }
+        if (res.fallbackCandidate && !fallbackResult) {
+          fallbackResult = {
+            photo: res.fallbackCandidate,
+            matchedKeyword: matchedKeyword,
+            fallbackUnmatched: false
+          };
+        }
+        return tryNextQuery();
       });
-    }, Promise.reject(new Error('Start Unsplash attempts'))).catch(function(err) {
-      if (lastPhoto) return lastPhoto;
-      throw err;
-    });
+    }
+
+    return tryNextQuery();
   }
 
   function triggerUnsplashDownload(photo) {
@@ -366,38 +345,77 @@
     fetch(photo.downloadLocation + '?client_id=' + encodeURIComponent(unsplashAccessKey)).catch(function() {});
   }
 
-  function pickFallbackPhoto(history) {
-    var choices = FALLBACK_CALM_IMAGES.filter(function(photo) {
-      return history.indexOf(photo.id) === -1;
-    });
-    if (!choices.length) choices = FALLBACK_CALM_IMAGES.slice();
-    return choices[Math.floor(Math.random() * choices.length)];
-  }
-
-  function cacheCalmPhoto(photo, dateKey, history, cb) {
+  function cacheCalmPhoto(selection, dateKey, history, keywordsSignature, cb) {
+    var photo = selection.photo;
     var nextHistory = [photo.id].concat(history.filter(function(id) { return id !== photo.id; })).slice(0, CALM_HISTORY_LIMIT);
     var values = {};
-    values[CALM_IMAGE_KEY] = { date: dateKey, photo: photo };
+    values[CALM_IMAGE_KEY] = {
+      date: dateKey,
+      photo: photo,
+      keywordsSignature: keywordsSignature,
+      matchedKeyword: selection.matchedKeyword || '',
+      fallbackUnmatched: !!selection.fallbackUnmatched
+    };
     values[CALM_HISTORY_KEY] = nextHistory;
+    if (selection.matchedKeyword) {
+      values[CALM_LAST_KEYWORD_KEY] = selection.matchedKeyword;
+    }
     storageSet(values, cb);
   }
 
-  function loadCalmImage() {
+  function setCalmRefreshing(isRefreshing) {
+    var refreshBtn = document.getElementById('calm-refresh-btn');
+    if (refreshBtn) {
+      refreshBtn.classList.toggle('is-loading', !!isRefreshing);
+      refreshBtn.disabled = !!isRefreshing;
+    }
+  }
+
+  function loadCalmImage(options) {
+    var forceRefresh = !!(options && options.forceRefresh);
     var today = getLocalDateKey(new Date());
-    storageGet([CALM_IMAGE_KEY, CALM_HISTORY_KEY], function(r) {
+    var parsedKeywords = calmImages.parseCalmKeywords(calmImageKeywords);
+    var keywordsSignature = calmImages.getCalmKeywordsSignature(parsedKeywords);
+    var reqSeq = ++calmLoadSeq;
+
+    storageGet([CALM_IMAGE_KEY, CALM_HISTORY_KEY, CALM_LAST_KEYWORD_KEY], function(r) {
+      if (reqSeq !== calmLoadSeq) return;
       var cached = r[CALM_IMAGE_KEY];
       var history = Array.isArray(r[CALM_HISTORY_KEY]) ? r[CALM_HISTORY_KEY] : [];
+      var lastKeyword = typeof r[CALM_LAST_KEYWORD_KEY] === 'string' ? r[CALM_LAST_KEYWORD_KEY] : '';
 
-      if (cached && cached.date === today && cached.photo) {
+      var cachedSignature = cached && typeof cached.keywordsSignature === 'string' ? cached.keywordsSignature : '';
+      if (!forceRefresh && cached && cached.date === today && cached.photo && cachedSignature === keywordsSignature) {
+        calmPhotoMeta = {
+          matchedKeyword: cached.matchedKeyword || '',
+          fallbackUnmatched: !!cached.fallbackUnmatched
+        };
         renderCalmImage(cached.photo, false);
+        updateCalmPopoverMeta();
         return;
       }
 
-      fetchUnsplashPhoto(history)
-        .catch(function() { return pickFallbackPhoto(history); })
-        .then(function(photo) {
-          cacheCalmPhoto(photo, today, history, function() {
-            renderCalmImage(photo, true);
+      var effectiveHistory = history.slice();
+      if (forceRefresh && calmPhoto && calmPhoto.id && effectiveHistory.indexOf(calmPhoto.id) === -1) {
+        effectiveHistory.unshift(calmPhoto.id);
+      }
+
+      setCalmRefreshing(true);
+      fetchUnsplashPhoto(effectiveHistory, parsedKeywords, lastKeyword)
+        .catch(function() {
+          return calmImages.pickFallbackPhoto(effectiveHistory, parsedKeywords);
+        })
+        .then(function(selection) {
+          if (reqSeq !== calmLoadSeq) return;
+          setCalmRefreshing(false);
+          calmPhotoMeta = {
+            matchedKeyword: selection.matchedKeyword || '',
+            fallbackUnmatched: !!selection.fallbackUnmatched
+          };
+          cacheCalmPhoto(selection, today, history, keywordsSignature, function() {
+            if (reqSeq !== calmLoadSeq) return;
+            renderCalmImage(selection.photo, true);
+            updateCalmPopoverMeta();
           });
         });
     });
@@ -410,11 +428,235 @@
     var source = buildImageUrl(photo);
 
     panel.style.backgroundColor = photo.color || '#1f2a2e';
+    if (isFresh && image.getAttribute('src') && image.getAttribute('src') !== source) {
+      panel.classList.remove('has-image');
+    }
     image.onload = function() {
+      panel.classList.add('has-image');
+    };
+    image.onerror = function() {
       panel.classList.add('has-image');
     };
     image.src = source;
     image.alt = photo.description;
+    if (image.complete && image.naturalWidth > 0) {
+      panel.classList.add('has-image');
+    }
+  }
+
+  function renderCalmKeywordChips(rawValue) {
+    var chipsContainer = document.getElementById('calm-keywords-chips');
+    var countEl = document.getElementById('calm-keywords-count');
+    var resetBtn = document.getElementById('calm-keywords-reset');
+    var parsed = calmImages.parseCalmKeywords(rawValue);
+
+    if (countEl) {
+      countEl.textContent = parsed.length ? String(parsed.length) : '';
+      countEl.classList.toggle('has-keywords', parsed.length > 0);
+    }
+
+    if (resetBtn) {
+      resetBtn.hidden = parsed.length === 0;
+    }
+
+    if (!chipsContainer) return;
+    clearChildren(chipsContainer);
+
+    parsed.forEach(function(keyword) {
+      var chip = el('span', 'calm-keyword-chip');
+      chip.appendChild(el('span', '', keyword));
+      var removeBtn = el('button', 'calm-keyword-chip-remove', '\u00d7');
+      removeBtn.type = 'button';
+      removeBtn.setAttribute('aria-label', 'Remove ' + keyword);
+      removeBtn.addEventListener('click', function(e) {
+        e.stopPropagation();
+        var remaining = calmImages.parseCalmKeywords(calmImageKeywords).filter(function(item) {
+          return item.toLowerCase() !== keyword.toLowerCase();
+        });
+        saveCalmKeywords(calmImages.formatCalmKeywords(remaining), true);
+      });
+      chip.appendChild(removeBtn);
+      chipsContainer.appendChild(chip);
+    });
+  }
+
+  function updateCalmPopoverMeta() {
+    var metaEl = document.getElementById('calm-popover-meta');
+    if (!metaEl) return;
+    clearChildren(metaEl);
+
+    var parts = [];
+    if (calmPhotoMeta.matchedKeyword) {
+      parts.push('Topic: ' + calmPhotoMeta.matchedKeyword);
+    }
+
+    if (calmPhoto) {
+      var creditLine = el('div');
+      if (parts.length) {
+        creditLine.appendChild(document.createTextNode(parts.join(' \u00b7 ') + ' \u00b7 '));
+      }
+      creditLine.appendChild(document.createTextNode('Photo by '));
+      var authorLink = document.createElement('a');
+      authorLink.href = (calmPhoto.user && calmPhoto.user.links && calmPhoto.user.links.html) || 'https://unsplash.com';
+      authorLink.target = '_blank';
+      authorLink.rel = 'noopener noreferrer';
+      authorLink.textContent = (calmPhoto.user && calmPhoto.user.name) || 'Unsplash';
+      creditLine.appendChild(authorLink);
+      metaEl.appendChild(creditLine);
+    }
+
+    var parsed = calmImages.parseCalmKeywords(calmImageKeywords);
+    if (!unsplashAccessKey && (calmPhotoMeta.fallbackUnmatched || parsed.length > 0)) {
+      var note = el('div', 'calm-popover-meta-note');
+      var message = calmPhotoMeta.fallbackUnmatched
+        ? 'No built-in photo matched these keywords. Add a free Unsplash Access Key in '
+        : 'Using built-in nature photos. Add a free Unsplash Access Key in ';
+      note.appendChild(document.createTextNode(message));
+      var settingsBtn = el('button', 'calm-popover-meta-link', 'Settings');
+      settingsBtn.type = 'button';
+      settingsBtn.addEventListener('click', function() {
+        if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.openOptionsPage) {
+          chrome.runtime.openOptionsPage();
+        } else {
+          window.open('settings.html', '_blank');
+        }
+      });
+      note.appendChild(settingsBtn);
+      note.appendChild(document.createTextNode(' for any custom topic.'));
+      metaEl.appendChild(note);
+    }
+  }
+
+  function syncCalmKeywordsUI() {
+    var input = document.getElementById('calm-keywords-input');
+    if (input) input.value = calmImageKeywords;
+    renderCalmKeywordChips(calmImageKeywords);
+    updateCalmPopoverMeta();
+  }
+
+  function saveCalmKeywords(rawValue, shouldRefresh) {
+    var formatted = calmImages.formatCalmKeywords(rawValue);
+    calmImageKeywords = formatted;
+    syncCalmKeywordsUI();
+
+    var values = {};
+    values[CALM_KEYWORDS_KEY] = formatted;
+    values[CALM_IMAGE_KEY] = null;
+    storageSet(values, function() {
+      if (shouldRefresh) {
+        loaded.calm = true;
+        loadCalmImage({ forceRefresh: true });
+      }
+    });
+  }
+
+  function setCalmPopoverOpen(isOpen) {
+    var controls = document.getElementById('calm-controls');
+    var btn = document.getElementById('calm-keywords-btn');
+    var input = document.getElementById('calm-keywords-input');
+    if (!controls || !btn) return;
+    controls.classList.toggle('open', isOpen);
+    btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    if (isOpen) {
+      syncCalmKeywordsUI();
+      if (input) {
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      }
+    }
+  }
+
+  function initCalmControls() {
+    if (calmControlsBound) return;
+    calmControlsBound = true;
+
+    var controls = document.getElementById('calm-controls');
+    var toggleBtn = document.getElementById('calm-keywords-btn');
+    var closeBtn = document.getElementById('calm-popover-close');
+    var refreshBtn = document.getElementById('calm-refresh-btn');
+    var form = document.getElementById('calm-keywords-form');
+    var input = document.getElementById('calm-keywords-input');
+    var resetBtn = document.getElementById('calm-keywords-reset');
+
+    syncCalmKeywordsUI();
+
+    if (toggleBtn) {
+      toggleBtn.addEventListener('click', function() {
+        var isOpen = controls && controls.classList.contains('open');
+        setCalmPopoverOpen(!isOpen);
+      });
+    }
+
+    if (closeBtn) {
+      closeBtn.addEventListener('click', function() {
+        setCalmPopoverOpen(false);
+      });
+    }
+
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', function() {
+        loadCalmImage({ forceRefresh: true });
+      });
+    }
+
+    if (form && input) {
+      form.addEventListener('submit', function(e) {
+        e.preventDefault();
+        saveCalmKeywords(input.value, true);
+      });
+    }
+
+    if (resetBtn) {
+      resetBtn.addEventListener('click', function() {
+        saveCalmKeywords('', true);
+      });
+    }
+
+    document.addEventListener('click', function(e) {
+      if (!controls || !controls.classList.contains('open')) return;
+      if (!controls.contains(e.target)) {
+        setCalmPopoverOpen(false);
+      }
+    });
+
+    document.addEventListener('keydown', function(e) {
+      if (e.key === 'Escape' && controls && controls.classList.contains('open')) {
+        setCalmPopoverOpen(false);
+      }
+    });
+
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+      chrome.storage.onChanged.addListener(function(changes, areaName) {
+        if (areaName !== 'local') return;
+        var shouldReload = false;
+        if (changes[CALM_KEYWORDS_KEY]) {
+          var nextKeywords = typeof changes[CALM_KEYWORDS_KEY].newValue === 'string'
+            ? changes[CALM_KEYWORDS_KEY].newValue
+            : '';
+          if (nextKeywords !== calmImageKeywords) {
+            calmImageKeywords = nextKeywords;
+            shouldReload = true;
+          }
+        }
+        if (changes.unsplashAccessKey) {
+          var nextKey = changes.unsplashAccessKey.newValue || '';
+          if (nextKey !== unsplashAccessKey) {
+            unsplashAccessKey = nextKey;
+            shouldReload = true;
+          }
+        }
+        if (shouldReload) {
+          syncCalmKeywordsUI();
+          var calmPanel = document.getElementById('panel-calm');
+          if (calmPanel && calmPanel.classList.contains('active')) {
+            loaded.calm = true;
+            loadCalmImage({ forceRefresh: true });
+          } else {
+            loaded.calm = false;
+          }
+        }
+      });
+    }
   }
 
   function scheduleCalmMidnightRefresh() {
@@ -2359,6 +2601,7 @@
   // ---- Init ----
   initModal();
   loadConfig(function() {
+    initCalmControls();
     storageGet(['reflect_last_tab'], function(r) {
       var lastTab = r.reflect_last_tab;
       var defaultTab = 'calm';
